@@ -170,26 +170,37 @@ function collectUnitPrices(text: string): {
   return { map, spans, global, lines };
 }
 
+/** 款名允许的字符：中文 + 英文 + 数字（polo / nike / PL925A337 / 保罗） */
+const NAME_CHARS = '[\\u4e00-\\u9fa5A-Za-z0-9]';
+
+/** 清理款名：去掉起首虚词，在“下一个数量短语/合计词”处截断，去掉尾部虚词 */
+function cleanName(raw: string): string {
+  let s = (raw || '').trim().replace(/^(了|的|在|是)/, '');
+  const cut = s.search(new RegExp(`(?:${CN_NUM}|\\d+)\\s*(?:${UNIT})|(?:共|一共|合计|总共|总计|小计|共计)`));
+  if (cut > 0) s = s.slice(0, cut);
+  return s.replace(/[的了在是]+$/, '').trim();
+}
+
 /** 数量短语："3杯美式" "两条裙子" "5箱"；排除"一杯28"这种单价写法 */
 function collectItems(text: string, prices: { map: Map<string, number>; global?: number }): { items: DraftItem[]; spans: Span[] } {
   const items: DraftItem[] = [];
   const spans: Span[] = [];
-  const re = new RegExp(`(${QTY})\\s*(${UNIT})(?!\\s*\\d)\\s*([\\u4e00-\\u9fa5]{0,4})`, 'g');
+  // 名称不再限 4 字，也不限中文：支持 "保罗的裤子" / "polo衫" / "PL925A337卫衣"
+  const re = new RegExp(`(${QTY})\\s*(${UNIT})(?!\\s*\\d)\\s*(${NAME_CHARS}{0,12})`, 'g');
   let m: RegExpExecArray | null;
   while ((m = re.exec(text)) !== null) {
     const qty = toNumber(m[1]);
     if (qty === null || qty <= 0) continue;
     spans.push({ start: m.index, end: m.index + m[0].length });
-    const tail = (m[3] || '').replace(/^(了|的|在|是)/, '');
-    const name = tail.length >= 1 && tail.length <= 4 ? tail : '';
+    const name = cleanName(m[3] || '');
     items.push({ name, qty, unit: m[2], unitPrice: prices.map.get(m[2]) ?? prices.global });
   }
   if (items.length === 0) {
-    const r2 = new RegExp(`([\\u4e00-\\u9fa5]{2,4})\\s*(${QTY})\\s*(${UNIT})(?!\\s*\\d)`);
+    const r2 = new RegExp(`(${NAME_CHARS}{2,12})\\s*(${QTY})\\s*(${UNIT})(?!\\s*\\d)`);
     const m2 = text.match(r2);
     if (m2) {
       const qty = toNumber(m2[2]);
-      if (qty !== null) items.push({ name: m2[1], qty, unit: m2[3], unitPrice: prices.map.get(m2[3]) ?? prices.global });
+      if (qty !== null) items.push({ name: cleanName(m2[1]), qty, unit: m2[3], unitPrice: prices.map.get(m2[3]) ?? prices.global });
     }
   }
   return { items, spans };

@@ -20,8 +20,8 @@ import { InboxOutlined } from '@ant-design/icons';
 import dayjs from 'dayjs';
 import { hashKey, parseDraft } from '../lib/draft.ts';
 import type { DraftEntry } from '../lib/draft.ts';
+import { applyBooking, buildNote, findDuplicate, planBooking } from '../lib/booking.ts';
 import { useStore } from '../store';
-import type { Order, Transaction } from '../types';
 
 const { Text, Paragraph } = Typography;
 
@@ -106,64 +106,28 @@ export default function QuickEntry() {
     setEntry((prev) => (prev ? { ...prev, ...next } : prev));
   }
 
-  /** 去重键写在 notes 里，录入前扫一遍，避免同一句话被记两次 */
-  function findDuplicate(key: string) {
-    const needle = `来源 ${key}`;
-    return (
-      data.orders.find((o) => (o.notes || '').includes(needle)) ??
-      data.transactions.find((t) => (t.notes || '').includes(needle)) ??
-      null
-    );
-  }
-
   function commit() {
     if (!entry || !draft) return;
-    const key = hashKey(entry.note);
-    const dup = findDuplicate(key);
+    const dup = findDuplicate(entry, data);
     if (dup) {
-      message.warning(`这句话已经记过了（去重键 ${key}），本次不重复入账`);
+      message.warning(`这句话已经记过了（去重键 ${hashKey(entry.note)}），本次不重复入账`);
       return;
     }
+    let plan;
     try {
-      const stamp = Date.now().toString(36).toUpperCase();
-      const noteText = `来源 ${key} · ${entry.note}`;
-      const matched = entry.customer
-        ? data.customers.find((c) => c.name === entry.customer)
-        : undefined;
-      if (entry.type === '收入' && matched) {
-        const paid = entry.paidAmount ?? 0;
-        const order: Order = {
-          id: `YJ-${stamp}`,
-          customerId: matched.id,
-          title: draft.title,
-          category: draft.category,
-          amount: draft.amount,
-          paidAmount: Math.min(paid, draft.amount),
-          status: paid >= draft.amount ? '已完成' : '进行中',
-          date: draft.date,
-          dueDate: dayjs(draft.date).add(14, 'day').format('YYYY-MM-DD'),
-          notes: noteText,
-        };
-        save('orders', order);
-        message.success('已记为一笔订单，可在「订单管理」查看');
-      } else {
-        const tx: Transaction = {
-          id: `FIN-${stamp}`,
-          title: draft.title,
-          type: draft.type,
-          category: draft.category,
-          amount: draft.amount,
-          date: draft.date,
-          notes: noteText,
-        };
-        save('transactions', tx);
-        message.success('已记入收支流水，可在「收支管理」查看');
-      }
-      setText('');
-      setEntry(null);
+      plan = planBooking(entry, data);
     } catch (e) {
       message.error((e as Error).message);
+      return;
     }
+    const result = applyBooking(plan, save);
+    if (!result.ok) {
+      message.error(result.message);
+      return;
+    }
+    message.success(plan.message);
+    setText('');
+    setEntry(null);
   }
 
   const draft = useMemo(() => {
@@ -178,7 +142,7 @@ export default function QuickEntry() {
       category: entry.category ?? '未分类',
       amount: entry.amount,
       date: entry.date,
-      notes: `来源 ${hashKey(entry.note)} · 置信度 ${entry.confidence}`,
+      notes: buildNote(entry),
     };
   }, [entry]);
 
@@ -186,7 +150,7 @@ export default function QuickEntry() {
     <div style={{ maxWidth: 880, margin: '0 auto' }}>
       <Card
         title="一句话记账"
-        extra={<Text type="secondary">本地解析 · 不联网 · 不写入账本</Text>}
+        extra={<Text type="secondary">本地解析 · 确认后写入账本</Text>}
         style={{ marginBottom: 16 }}
       >
         <Paragraph type="secondary" style={{ marginTop: 0 }}>

@@ -119,6 +119,28 @@ test('15 同价多件仍按数量×单价（回归）', () => {
   assert.equal(p('昨天卖了5箱，每箱120').amount, 600);
 });
 
+test('16 一件保罗的裤子、一件耐克的上衣，总共800 → 款名不被截断', () => {
+  const e = p('今天卖了一件保罗的裤子，一件耐克的上衣，总共800');
+  assert.equal(e.amount, 800);
+  assert.deepEqual(
+    e.items.map((it) => it.name),
+    ['保罗的裤子', '耐克的上衣'],
+  );
+});
+
+test('17 中英混排品牌：两个polo衫，一个300一个240', () => {
+  const e = p('两个polo衫，一个300一个240');
+  assert.equal(e.amount, 540);
+  assert.equal(e.items[0].name, 'polo衫');
+});
+
+test('18 货号+英文品牌：卖了两件PL925A337卫衣', () => {
+  const e = p('卖了两件PL925A337卫衣，一件黑色一件雾紫，一共1200');
+  assert.equal(e.amount, 1200);
+  assert.equal(e.items[0].name, 'PL925A337卫衣');
+  assert.equal(e.items[1].name, '黑色');
+});
+
 test('幂等键：同一句话的标点差异必须相同', () => {
   assert.equal(hashKey('今天卖了3杯美式，一杯28'), hashKey('今天卖了3杯美式 一杯28'));
   assert.notEqual(hashKey('今天卖了3杯美式'), hashKey('今天卖了4杯美式'));
